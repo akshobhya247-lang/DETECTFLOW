@@ -1,14 +1,15 @@
 
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 
 
-# --------------------------------------------------
-# 1. PROJECT PATHS
-# --------------------------------------------------
+# ==================================================
+# 1. PROJECT CONFIGURATION
+# ==================================================
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,9 +18,9 @@ EVENT_FILE = ROOT / "test-data" / "events.jsonl"
 REPORT_FILE = ROOT / "reports" / "detection_report.json"
 
 
-# --------------------------------------------------
+# ==================================================
 # 2. LOAD SIGMA RULE
-# --------------------------------------------------
+# ==================================================
 
 def load_rule(path):
     """Load a Sigma YAML rule."""
@@ -28,16 +29,17 @@ def load_rule(path):
         return yaml.safe_load(file)
 
 
-# --------------------------------------------------
+# ==================================================
 # 3. LOAD SECURITY EVENTS
-# --------------------------------------------------
+# ==================================================
 
 def load_events(path):
-    """Load events from a JSON Lines file."""
+    """Load security events from JSONL."""
 
     events = []
 
     with open(path, "r", encoding="utf-8") as file:
+
         for line_number, line in enumerate(file, start=1):
 
             if not line.strip():
@@ -54,12 +56,12 @@ def load_events(path):
     return events
 
 
-# --------------------------------------------------
+# ==================================================
 # 4. MATCH FIELD VALUES
-# --------------------------------------------------
+# ==================================================
 
 def match_value(actual, expected, modifier):
-    """Compare an event value with a rule value."""
+    """Compare event values with Sigma rule values."""
 
     if isinstance(expected, list):
         return any(
@@ -88,12 +90,12 @@ def match_value(actual, expected, modifier):
         )
 
 
-# --------------------------------------------------
-# 5. EVALUATE THE DETECTION RULE
-# --------------------------------------------------
+# ==================================================
+# 5. EVALUATE DETECTION RULE
+# ==================================================
 
 def matches_rule(rule, event):
-    """Check whether an event matches our supported rule."""
+    """Evaluate the supported Sigma selection."""
 
     detection = rule.get("detection", {})
 
@@ -106,12 +108,11 @@ def matches_rule(rule, event):
 
     condition = detection.get("condition", "selection")
 
-    if condition.strip().lower() != "selection":
+    if not isinstance(condition, str) or condition.strip().lower() != "selection":
         raise ValueError(
             "Starter engine supports only: condition: selection"
         )
 
-    # Every field in the selection must match.
     for field, expected in selection.items():
 
         parts = field.split("|")
@@ -132,9 +133,9 @@ def matches_rule(rule, event):
     return True
 
 
-# --------------------------------------------------
-# 6. RUN DETECTION
-# --------------------------------------------------
+# ==================================================
+# 6. RUN DETECTION ENGINE
+# ==================================================
 
 def run_detection():
 
@@ -150,7 +151,7 @@ def run_detection():
 
     results = []
 
-    # Analyse every event
+    # Analyse events
     for event in events:
 
         matched = matches_rule(rule, event)
@@ -169,27 +170,79 @@ def run_detection():
             "correct": matched == expected
         })
 
-    # Calculate statistics
-    correct = sum(
-        result["correct"] for result in results
+    # --------------------------------------------------
+    # 7. CALCULATE DETECTION METRICS
+    # --------------------------------------------------
+
+    correct = sum(r["correct"] for r in results)
+
+    matched_count = sum(r["matched"] for r in results)
+
+    true_positives = sum(
+        r["matched"] and r["expected"]
+        for r in results
     )
 
-    matched_count = sum(
-        result["matched"] for result in results
+    false_positives = sum(
+        r["matched"] and not r["expected"]
+        for r in results
     )
 
-    accuracy = (
-        round(correct / len(results) * 100, 2)
-        if results else 0
+    true_negatives = sum(
+        not r["matched"] and not r["expected"]
+        for r in results
     )
 
-    # Prepare report
+    false_negatives = sum(
+        not r["matched"] and r["expected"]
+        for r in results
+    )
+
+    total = len(results)
+
+    accuracy = round(correct / total * 100, 2)
+
+    precision = round(
+        true_positives /
+        (true_positives + false_positives) * 100,
+        2
+    ) if true_positives + false_positives else 0
+
+    recall = round(
+        true_positives /
+        (true_positives + false_negatives) * 100,
+        2
+    ) if true_positives + false_negatives else 0
+
+    # --------------------------------------------------
+    # 8. GENERATE DETECTION REPORT
+    # --------------------------------------------------
+
     report = {
+
+        "project": "DETECTFLOW",
+
+        "generated_at": datetime.now(
+            timezone.utc
+        ).isoformat(),
+
         "rule": rule.get("title"),
-        "total_events": len(results),
+        "rule_id": rule.get("id"),
+        "severity": rule.get("level"),
+
+        "total_events": total,
         "matched_events": matched_count,
         "correct_results": correct,
+
         "accuracy": accuracy,
+        "precision": precision,
+        "recall": recall,
+
+        "true_positives": true_positives,
+        "false_positives": false_positives,
+        "true_negatives": true_negatives,
+        "false_negatives": false_negatives,
+
         "results": results
     }
 
@@ -207,26 +260,33 @@ def run_detection():
 
         json.dump(report, file, indent=4)
 
-    # Display results
+    # --------------------------------------------------
+    # 9. DISPLAY RESULTS
+    # --------------------------------------------------
+
     print("Detection:", report["rule"])
-    print("Total events:", report["total_events"])
+    print("Total events:", total)
     print("Matched events:", matched_count)
     print("Correct results:", correct)
+
+    print("\n---------- DETECTION METRICS ----------")
+
     print("Accuracy:", str(accuracy) + "%")
+    print("Precision:", str(precision) + "%")
+    print("Recall:", str(recall) + "%")
+
+    print("True Positives:", true_positives)
+    print("False Positives:", false_positives)
+    print("True Negatives:", true_negatives)
+    print("False Negatives:", false_negatives)
 
     print("\n---------- EVENT RESULTS ----------")
 
     for result in results:
 
-        status = (
-            "MATCH" if result["matched"]
-            else "NO MATCH"
-        )
+        status = "MATCH" if result["matched"] else "NO MATCH"
 
-        test_status = (
-            "PASS" if result["correct"]
-            else "FAIL"
-        )
+        test_status = "PASS" if result["correct"] else "FAIL"
 
         print(
             result["event_id"],
@@ -242,9 +302,9 @@ def run_detection():
     print("\nDETECTFLOW execution completed.")
 
 
-# --------------------------------------------------
-# 7. PROGRAM ENTRY POINT
-# --------------------------------------------------
+# ==================================================
+# 10. PROGRAM ENTRY POINT
+# ==================================================
 
 if __name__ == "__main__":
 
