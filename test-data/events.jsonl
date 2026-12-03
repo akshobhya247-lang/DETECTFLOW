@@ -1,5 +1,7 @@
 
-{"event_id":"EVT-001","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -EncodedCommand TESTDATA","expected":true}
-{"event_id":"EVT-002","Image":"C:\\Windows\\System32\\notepad.exe","CommandLine":"notepad.exe","expected":false}
-{"event_id":"EVT-003","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -NoProfile -File maintenance.ps1","expected":false}
-{"event_id":"EVT-004","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -EncodedCommand TESTDATA2","expected":true}
+{"event_id":"EVT-001","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -EncodedCommand TESTDATA","expected_rules":["suspicious_powershell.yml"]}
+{"event_id":"EVT-002","Image":"C:\\Windows\\System32\\notepad.exe","CommandLine":"notepad.exe","expected_rules":[]}
+{"event_id":"EVT-003","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -NoProfile -File maintenance.ps1","expected_rules":[]}
+{"event_id":"EVT-004","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -EncodedCommand TESTDATA2","expected_rules":["suspicious_powershell.yml"]}
+{"event_id":"EVT-005","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -Command DownloadString","expected_rules":["suspicious_powershell_download.yml"]}
+{"event_id":"EVT-006","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -Command DownloadFile","expected_rules":["suspicious_powershell_download.yml"]}

@@ -1,0 +1,29 @@
+
+title: Suspicious PowerShell Download Activity
+
+id: 87654321-4321-4321-8321-abcdef123456
+
+status: experimental
+
+description: >
+  Detects PowerShell process creation events containing
+  download-related .NET methods.
+
+logsource:
+  product: windows
+  category: process_creation
+
+detection:
+  selection:
+    Image|endswith: '\powershell.exe'
+    CommandLine|contains:
+      - 'DownloadString'
+      - 'DownloadFile'
+
+  condition: selection
+
+falsepositives:
+  - Approved administrative scripts
+  - Legitimate software installation scripts
+
+level: medium
