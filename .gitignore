@@ -1,0 +1,26 @@
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+.venv-py314-backup/
+venv/
+
+# VS Code settings
+.vscode/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Testing cache
+.pytest_cache/
+
+# Generated reports
+reports/*.json
+
+# Operating system files
+.DS_Store
+Thumbs.db

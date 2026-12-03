@@ -1,0 +1,5 @@
+
+{"event_id":"EVT-001","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -EncodedCommand TESTDATA","expected":true}
+{"event_id":"EVT-002","Image":"C:\\Windows\\System32\\notepad.exe","CommandLine":"notepad.exe","expected":false}
+{"event_id":"EVT-003","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -NoProfile -File maintenance.ps1","expected":false}
+{"event_id":"EVT-004","Image":"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe","CommandLine":"powershell.exe -EncodedCommand TESTDATA2","expected":true}
