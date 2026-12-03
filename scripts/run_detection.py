@@ -32,7 +32,7 @@ def load_rule(path):
 
 
 def load_rules():
-    """Automatically discover and load all Sigma rules."""
+    """Discover and load all YAML Sigma rules."""
 
     rule_files = sorted(
         list(RULES_DIR.glob("*.yml")) +
@@ -76,7 +76,14 @@ def load_events(path):
                 continue
 
             try:
-                events.append(json.loads(line))
+                event = json.loads(line)
+
+                if not isinstance(event, dict):
+                    raise ValueError(
+                        f"Event on line {line_number} must be a JSON object."
+                    )
+
+                events.append(event)
 
             except json.JSONDecodeError as error:
                 raise ValueError(
@@ -122,7 +129,7 @@ def match_value(actual, expected, modifier):
 
 
 # ==================================================
-# 5. EVALUATE A DETECTION RULE
+# 5. EVALUATE DETECTION RULE
 # ==================================================
 
 def matches_rule(rule, event):
@@ -175,7 +182,7 @@ def matches_rule(rule, event):
 # ==================================================
 
 def calculate_metrics(results):
-    """Calculate detection metrics for one rule."""
+    """Calculate detection metrics for a collection of evaluations."""
 
     total = len(results)
 
@@ -201,22 +208,22 @@ def calculate_metrics(results):
 
     correct = tp + tn
 
-    accuracy = round(correct / total * 100, 2) if total else 0
+    accuracy = round(
+        correct / total * 100, 2
+    ) if total else 0
 
     precision = round(
-        tp / (tp + fp) * 100,
-        2
+        tp / (tp + fp) * 100, 2
     ) if tp + fp else 0
 
     recall = round(
-        tp / (tp + fn) * 100,
-        2
+        tp / (tp + fn) * 100, 2
     ) if tp + fn else 0
 
     return {
-        "total_events": total,
-        "matched_events": tp + fp,
-        "correct_results": correct,
+        "total_evaluations": total,
+        "matched_evaluations": tp + fp,
+        "correct_evaluations": correct,
         "accuracy": accuracy,
         "precision": precision,
         "recall": recall,
@@ -228,7 +235,43 @@ def calculate_metrics(results):
 
 
 # ==================================================
-# 7. RUN MULTI-RULE DETECTION
+# 7. BUILD EVENT-LEVEL SUMMARY
+# ==================================================
+
+def build_event_summary(events, rule_results):
+    """Combine all rule results for each event."""
+
+    event_summaries = []
+
+    for event in events:
+
+        event_id = event.get("event_id")
+        expected_rules = event["expected_rules"]
+
+        actual_rules = []
+
+        for rule_result in rule_results:
+
+            for result in rule_result["results"]:
+
+                if result["event_id"] == event_id and result["matched"]:
+                    actual_rules.append(rule_result["filename"])
+
+        expected_sorted = sorted(expected_rules)
+        actual_sorted = sorted(actual_rules)
+
+        event_summaries.append({
+            "event_id": event_id,
+            "expected_rules": expected_sorted,
+            "detected_rules": actual_sorted,
+            "correct": actual_sorted == expected_sorted
+        })
+
+    return event_summaries
+
+
+# ==================================================
+# 8. RUN MULTI-RULE DETECTION
 # ==================================================
 
 def run_detection():
@@ -242,12 +285,40 @@ def run_detection():
     if not events:
         raise ValueError("No security events found.")
 
+    available_rule_names = {
+        item["filename"] for item in rules
+    }
+
+    for event in events:
+
+        expected_rules = event.get("expected_rules")
+
+        if not isinstance(expected_rules, list):
+            raise ValueError(
+                f"Event {event.get('event_id')} "
+                "must contain an expected_rules list."
+            )
+
+        if not all(isinstance(name, str) for name in expected_rules):
+            raise ValueError(
+                f"Invalid expected_rules in event "
+                f"{event.get('event_id')}."
+            )
+
+        unknown_rules = set(expected_rules) - available_rule_names
+
+        if unknown_rules:
+            raise ValueError(
+                f"Unknown expected rules in event "
+                f"{event.get('event_id')}: {sorted(unknown_rules)}"
+            )
+
     print("Rules discovered:", len(rules))
     print("Events loaded:", len(events))
 
     per_rule_reports = []
 
-    # Execute every rule against every event.
+    # Execute each rule against every event.
     for rule_item in rules:
 
         filename = rule_item["filename"]
@@ -261,22 +332,8 @@ def run_detection():
 
         for event in events:
 
-            expected_rules = event.get("expected_rules")
-
-            if not isinstance(expected_rules, list):
-                raise ValueError(
-                    f"Event {event.get('event_id')} "
-                    "must contain an expected_rules list."
-                )
-
-            if not all(isinstance(name, str) for name in expected_rules):
-                raise ValueError(
-                    f"Invalid expected_rules in event "
-                    f"{event.get('event_id')}."
-                )
-
             matched = matches_rule(rule, event)
-            expected = filename in expected_rules
+            expected = filename in event["expected_rules"]
 
             rule_results.append({
                 "event_id": event.get("event_id"),
@@ -296,24 +353,66 @@ def run_detection():
             "results": rule_results
         })
 
-        print("Matched events:", metrics["matched_events"])
+        print("Matched events:", metrics["matched_evaluations"])
         print("Accuracy:", str(metrics["accuracy"]) + "%")
         print("Precision:", str(metrics["precision"]) + "%")
         print("Recall:", str(metrics["recall"]) + "%")
 
     # --------------------------------------------------
-    # 8. GENERATE COMBINED REPORT
+    # 9. CALCULATE OVERALL PIPELINE METRICS
+    # --------------------------------------------------
+
+    all_results = []
+
+    for rule_report in per_rule_reports:
+        all_results.extend(rule_report["results"])
+
+    overall_metrics = calculate_metrics(all_results)
+
+    # --------------------------------------------------
+    # 10. BUILD EVENT-LEVEL REPORT
+    # --------------------------------------------------
+
+    event_summaries = build_event_summary(
+        events,
+        per_rule_reports
+    )
+
+    correct_events = sum(
+        item["correct"] for item in event_summaries
+    )
+
+    # --------------------------------------------------
+    # 11. GENERATE FINAL JSON REPORT
     # --------------------------------------------------
 
     report = {
+
         "project": "DETECTFLOW",
+
+        "report_version": "2.0",
 
         "generated_at": datetime.now(
             timezone.utc
         ).isoformat(),
 
-        "total_rules": len(rules),
-        "total_events": len(events),
+        "metadata": {
+            "rules_directory": str(RULES_DIR.name),
+            "event_file": str(EVENT_FILE.relative_to(ROOT)),
+            "report_file": str(REPORT_FILE.relative_to(ROOT)),
+            "engine_type": "Custom multi-rule Sigma evaluator"
+        },
+
+        "summary": {
+            "total_rules": len(rules),
+            "total_events": len(events),
+            "total_evaluations": len(all_results),
+            "correct_events": correct_events,
+            "incorrect_events": len(events) - correct_events,
+            **overall_metrics
+        },
+
+        "event_summaries": event_summaries,
 
         "rules": per_rule_reports
     }
@@ -332,13 +431,36 @@ def run_detection():
         json.dump(report, file, indent=4)
 
     # --------------------------------------------------
-    # 9. DISPLAY FINAL RESULTS
+    # 12. DISPLAY FINAL RESULTS
     # --------------------------------------------------
 
-    print("\n========== FINAL SUMMARY ==========")
+    print("\n========== PIPELINE SUMMARY ==========")
 
-    print("Total rules executed:", len(rules))
-    print("Total events analysed:", len(events))
+    print("Rules executed:", len(rules))
+    print("Events analysed:", len(events))
+    print("Total evaluations:", len(all_results))
+
+    print("\nOverall Accuracy:", str(overall_metrics["accuracy"]) + "%")
+    print("Overall Precision:", str(overall_metrics["precision"]) + "%")
+    print("Overall Recall:", str(overall_metrics["recall"]) + "%")
+
+    print("\nCorrect events:", correct_events)
+    print("Incorrect events:", len(events) - correct_events)
+
+    print("\n---------- EVENT SUMMARY ----------")
+
+    for item in event_summaries:
+
+        status = "PASS" if item["correct"] else "FAIL"
+
+        print(
+            item["event_id"],
+            "| Expected:", item["expected_rules"],
+            "| Detected:", item["detected_rules"],
+            "|", status
+        )
+
+    print("\n---------- RULE SUMMARY ----------")
 
     for item in per_rule_reports:
 
@@ -361,7 +483,7 @@ def run_detection():
 
 
 # ==================================================
-# 10. PROGRAM ENTRY POINT
+# 13. PROGRAM ENTRY POINT
 # ==================================================
 
 if __name__ == "__main__":
