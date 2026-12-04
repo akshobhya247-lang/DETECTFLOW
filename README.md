@@ -277,13 +277,6 @@ Potential improvements include:
 - Threat intelligence enrichment.
 - Advanced detection testing and benchmarking.
 
-## 13. Author
-
-**Akshobhya Kamble**
-
-GitHub: https://github.com/akshobhya247-lang
-
----
 
 ## License
 
